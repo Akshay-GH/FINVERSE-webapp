@@ -1,29 +1,58 @@
 # Finverse
 
-Finverse is a MERN-based payments web app with OTP-verified transfers, fraud scoring, and a transaction history dashboard. The backend exposes REST APIs and the frontend is built with React + Vite.
+Finverse is a secure digital payments platform designed to make everyday money movement simple, fast, and reliable. It provides a clean banking-style experience for user account management, peer-to-peer transfers, OTP-based verification for sensitive actions, and transaction tracking with a clear activity history. The application combines a modern React frontend with a Node.js backend and MongoDB persistence to deliver a structured and trustworthy payment workflow.
 
-## Features
+## Architecture Overview
 
-- User authentication and account management
-- Send and receive transfers with OTP verification for riskier activity
-- Fraud scoring with audit logs
-- Transaction history with filters and status badges
-- Responsive UI
+```mermaid
+flowchart LR
+	subgraph FE[Frontend]
+		U[User Browser]
+		F[React Frontend]
+	end
+
+	subgraph BE[Backend]
+		A[Express Backend]
+	end
+
+	subgraph ST[Storage]
+		D[(MongoDB)]
+	end
+
+	subgraph EM[Email]
+		E[Brevo Email]
+	end
+
+	U --> F --> A
+	A --> D
+	A --> E
+
+	F -->|sign in, transfer, history| A
+	A -->|store users, accounts, transactions| D
+	A -->|send OTP emails| E
+
+	classDef entry fill:#E8F3FF,stroke:#1D4ED8,stroke-width:1.5px,color:#0F172A,rx:12,ry:12;
+	classDef process fill:#EAFBF2,stroke:#16A34A,stroke-width:1.5px,color:#0F172A,rx:12,ry:12;
+	classDef decision fill:#FFF4E5,stroke:#D97706,stroke-width:1.5px,color:#0F172A,rx:12,ry:12;
+	classDef approval fill:#F3E8FF,stroke:#7C3AED,stroke-width:1.5px,color:#0F172A,rx:12,ry:12;
+	classDef success fill:#DCFCE7,stroke:#15803D,stroke-width:1.5px,color:#0F172A,rx:12,ry:12;
+
+	class U entry;
+	class F process;
+	class A approval;
+	class D success;
+	class E decision;
+```
 
 ## Tech Stack
 
 - Frontend: React, Vite, Tailwind CSS
 - Backend: Node.js, Express
-- Database: MongoDB (Mongoose)
+- Database: MongoDB with Mongoose
 - Validation: Zod
-- Email: Brevo Transactional Email API (HTTP)
+- Email: Brevo transactional email API
 
-## Repository Layout
-
-- backend/: Express API, MongoDB models, fraud detection, OTP flow
-- frontend/: React + Vite application
-
-## Getting Started
+## Setup and Installation
 
 ### Prerequisites
 
@@ -39,17 +68,15 @@ npm install --prefix frontend
 
 ### Environment Variables
 
-Create a .env file in the repository root with the following keys:
+Create a `.env` file in the repository root:
 
 ```bash
 MONGO_URL=mongodb+srv://<user>:<pass>@<cluster>/<db>
 SECRET_KEY=your_jwt_secret
 
-# Brevo Transactional Email API
 BREVO_API_KEY=your_brevo_api_key
 SENDER_EMAIL=no-reply@example.com
 SENDER_NAME=Finverse
-
 
 ADMIN_EMAIL=admin@example.com
 PORT=3000
@@ -58,8 +85,8 @@ PORT=3000
 Notes:
 
 - Brevo variables are required for OTP emails.
-- ADMIN_EMAIL is optional and marks a pre-existing user as admin.
-- PORT is optional (defaults to 3000).
+- `ADMIN_EMAIL` is optional and marks an existing user as admin.
+- `PORT` is optional and defaults to `3000`.
 
 ### Run in Development
 
@@ -78,25 +105,58 @@ cd frontend
 npm run dev
 ```
 
-### Build and Run (Production)
+### Build and Run for Production
 
 ```bash
 npm run build
 npm start
 ```
 
-The Express server will serve frontend/dist and expose APIs at /api/v1.
+The Express server serves the built frontend from `frontend/dist`.
 
-## API Highlights
+## Transaction Flow
 
-- POST /api/v1/users/signup
-- POST /api/v1/users/login
-- GET /api/v1/users/bulk?filter=&page=&limit=
-- GET /api/v1/accounts/balance
-- POST /api/v1/accounts/transfer
-- POST /api/v1/accounts/transfer/verify-otp
-- GET /api/v1/transactions/history
+```mermaid
+flowchart LR
+	subgraph FE[Frontend]
+		A[User initiates transfer]
+		B[Frontend generates request]
+	end
 
-## Fraud Detection Summary
+	subgraph BE[Backend]
+		C[Backend validates input]
+		D[Fraud and risk evaluation]
+		E{OTP required?}
+		F[Create pending transaction]
+		G[Send OTP to user]
+		H[User verifies OTP]
+		I[Approve transfer]
+		J[Update account balances]
+		K[Persist transaction record]
+		L[Return success response]
+	end
 
-Each transfer is scored based on amount, velocity, device trust, time-of-day, and daily limits. Scores >= 40 trigger OTP verification; transactions are logged for auditing and appear in the transaction history view.
+	A --> B --> C --> D --> E
+	E -- Yes --> F --> G --> H --> I
+	E -- No --> I
+	I --> J --> K --> L
+
+	classDef entry fill:#E8F3FF,stroke:#1D4ED8,stroke-width:1.5px,color:#0F172A,rx:12,ry:12;
+	classDef process fill:#EAFBF2,stroke:#16A34A,stroke-width:1.5px,color:#0F172A,rx:12,ry:12;
+	classDef decision fill:#FFF4E5,stroke:#D97706,stroke-width:1.5px,color:#0F172A,rx:12,ry:12;
+	classDef approval fill:#F3E8FF,stroke:#7C3AED,stroke-width:1.5px,color:#0F172A,rx:12,ry:12;
+	classDef success fill:#DCFCE7,stroke:#15803D,stroke-width:1.5px,color:#0F172A,rx:12,ry:12;
+
+	class A entry;
+	class B,C,D,F,G,J,K process;
+	class E decision;
+	class H,I approval;
+	class L success;
+```
+
+## Future Updates
+
+- Implement Redis-backed rate limiting to better control abuse, retries, and high-volume request patterns.
+- Integrate Razorpay APIs to support payment processing and settlement workflows.
+- Strengthen transaction reconciliation for lost-response and retry scenarios.
+- Enhance fraud detection with additional behavioral signals and audit capabilities.
