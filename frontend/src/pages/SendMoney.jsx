@@ -3,12 +3,17 @@ import { useParams, useNavigate } from "react-router-dom";
 import PaymentSuccessPopup from "../Components/PaymentSuccessful";
 import { Lodder } from "../Components/Lodder";
 
+const TRANSFER_IDEMPOTENCY_KEY_STORAGE = "finverse:transfer:idempotencyKey";
+const TRANSFER_IDEMPOTENCY_SIGNATURE_STORAGE =
+  "finverse:transfer:idempotencySignature";
+
 export function SendMoney() {
   const API_BASE = "https://finverse-webapp.onrender.com/api/v1";
-//   const API_BASE = "http://localhost:3000/api/v1";
+  //   const API_BASE = "http://localhost:3000/api/v1";
   const [amount, setAmount] = useState(0);
   const { to, name } = useParams();
   const [showpopUp, setPopUp] = useState(false);
+  const [confirmedAmount, setConfirmedAmount] = useState(0);
   const [otpRequired, setOtpRequired] = useState(false);
   const [transactionId, setTransactionId] = useState("");
   const [otp, setOtp] = useState("");
@@ -16,6 +21,7 @@ export function SendMoney() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [canRetry, setCanRetry] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -36,23 +42,61 @@ export function SendMoney() {
     return created;
   };
 
+  const getTransferSignature = () => {
+    return JSON.stringify({
+      to,
+      amount: Number(amount),
+    });
+  };
+
+  const getTransferIdempotencyKey = () => {
+    const signature = getTransferSignature();
+    const storedSignature = sessionStorage.getItem(
+      TRANSFER_IDEMPOTENCY_SIGNATURE_STORAGE,
+    );
+    let storedKey = sessionStorage.getItem(TRANSFER_IDEMPOTENCY_KEY_STORAGE);
+
+    if (!storedKey || storedSignature !== signature) {
+      storedKey = crypto?.randomUUID
+        ? crypto.randomUUID()
+        : `transfer-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      sessionStorage.setItem(TRANSFER_IDEMPOTENCY_KEY_STORAGE, storedKey);
+      sessionStorage.setItem(TRANSFER_IDEMPOTENCY_SIGNATURE_STORAGE, signature);
+    }
+
+    return storedKey;
+  };
+
+  const clearTransferIdempotencyKey = () => {
+    sessionStorage.removeItem(TRANSFER_IDEMPOTENCY_KEY_STORAGE);
+    sessionStorage.removeItem(TRANSFER_IDEMPOTENCY_SIGNATURE_STORAGE);
+  };
+
+  const resetTransferMessages = () => {
+    setError("");
+    setMessage("");
+    setCanRetry(false);
+  };
+
   const handleTransfer = async () => {
     if (!amount || Number(amount) <= 0) {
       setError("Enter an amount greater than Rs 0.");
+      setCanRetry(false);
       return;
     }
 
     setLoading(true);
-    setError("");
-    setMessage("");
+    resetTransferMessages();
 
     try {
       const deviceId = getDeviceId();
+      const idempotencyKey = getTransferIdempotencyKey();
       const response = await fetch(`${API_BASE}/accounts/transfer`, {
         method: "POST",
         body: JSON.stringify({ to, amount: Number(amount), deviceId }),
         headers: {
           "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKey,
           Authorization: `${localStorage.getItem("token")}`,
         },
       });
@@ -61,6 +105,7 @@ export function SendMoney() {
 
       if (!response.ok) {
         setError(data.error || "Unable to process the transfer.");
+        setCanRetry(true);
         return;
       }
 
@@ -68,14 +113,20 @@ export function SendMoney() {
         setOtpRequired(true);
         setTransactionId(data.transactionId || "");
         setMessage("OTP sent to your email. Verify to complete transfer.");
+        setCanRetry(false);
         return;
       }
 
+      clearTransferIdempotencyKey();
+      setConfirmedAmount(Number(amount));
       document.getElementById("amount").value = "";
+      setAmount(0);
       setPopUp(true);
+      setCanRetry(false);
     } catch (error) {
       console.error("Transfer error:", error);
       setError("Network error. Please try again.");
+      setCanRetry(true);
     } finally {
       setLoading(false);
     }
@@ -108,10 +159,14 @@ export function SendMoney() {
         return;
       }
 
+      clearTransferIdempotencyKey();
       setOtpRequired(false);
       setOtp("");
+      setConfirmedAmount(Number(amount));
       document.getElementById("amount").value = "";
+      setAmount(0);
       setPopUp(true);
+      setCanRetry(false);
     } catch (error) {
       console.error("OTP verification error:", error);
       setError("Network error. Please try again.");
@@ -210,7 +265,17 @@ export function SendMoney() {
                 className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
                 role="alert"
               >
-                {error}
+                <div>{error}</div>
+                {canRetry && (
+                  <button
+                    type="button"
+                    className="mt-3 rounded-full bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-60"
+                    onClick={handleTransfer}
+                    disabled={loading || otpRequired}
+                  >
+                    Retry transfer
+                  </button>
+                )}
               </div>
             )}
 
@@ -271,7 +336,7 @@ export function SendMoney() {
 
       {showpopUp && (
         <PaymentSuccessPopup
-          amount={amount}
+          amount={confirmedAmount}
           onClose={() => setPopUp(false)}
           onBack={() => navigate("/dashboard")}
         />

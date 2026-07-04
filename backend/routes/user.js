@@ -11,8 +11,8 @@ import {
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
-import dotenv from "dotenv";
-dotenv.config();
+// import dotenv from "dotenv";
+// dotenv.config();
 const SECRET_KEY = process.env.SECRET_KEY;
 import { authMiddleware } from "../gate/middleware.js";
 import { sendResetOtpEmail } from "../utils/email.js";
@@ -76,7 +76,7 @@ userRouter.post("/signup", async (req, res) => {
 
       await Account.create({
         userId: newUser._id,
-        balance: Math.floor(Math.random() * 1000000), // initial balance between 0 to 10000 rs
+        balance: Math.floor(Math.random() * 1000000), // initial balance between 0 to 1000000 rs
       });
 
       await newUser.save();
@@ -282,32 +282,6 @@ userRouter.post("/reset-password", async (req, res) => {
   return res.status(200).json({ message: "Password reset successful" });
 });
 
-userRouter.put("/", authMiddleware, async (req, res) => {
-  const password = req.body.password;
-  const firstName = req.body.firstName;
-  const lastName = req.body.lastName;
-
-  //.. i need to optionally update the data
-  if (!password && !firstName && !lastName) {
-    return res.status(400).json({ error: "please provide data to update" });
-  }
-
-  const userId = req.userId;
-
-  const updateData = {};
-  if (password) updateData.password = await bcrypt.hash(password, 10);
-  if (firstName) updateData.firstName = firstName;
-  if (lastName) updateData.lastName = lastName;
-
-  try {
-    await User.findByIdAndUpdate(userId, updateData);
-    res.status(200).json({ message: "User updated successfully" });
-  } catch (error) {
-    res
-      .status(500)
-      .json({ error: "Error updating user", message: error.message });
-  }
-});
 
 userRouter.get("/bulk", authMiddleware, async (req, res) => {
   const result = userBulkQuerySchema.safeParse(req.query);

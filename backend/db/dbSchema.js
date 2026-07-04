@@ -82,6 +82,10 @@ const transactionSchema = new mongoose.Schema(
       type: Number,
       required: true,
     },
+    idempotencyKey: {
+      type: String,
+      default: null,
+    },
     status: {
       type: String,
       enum: ["approved", "pending_otp", "blocked", "failed"],
@@ -128,9 +132,15 @@ const transactionSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    failureReason: {
+      type: String,
+      default: null,
+    },
   },
   { timestamps: true },
 );
+
+transactionSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 
 const fraudLogSchema = new mongoose.Schema(
   {

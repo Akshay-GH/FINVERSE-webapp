@@ -10,6 +10,7 @@ import {
   transferOtpResendSchema,
   fraudLogQuerySchema,
 } from "../zodSchema.js";
+
 import { sendTransferOtpEmail } from "../utils/email.js";
 import { evaluateFraudRisk } from "../utils/fraudScoring.js";
 
@@ -47,6 +48,50 @@ function getClientIp(req) {
   return req.ip || null;
 }
 
+function buildTransferResponse(transaction) {
+  if (transaction.status === "approved") {
+    return {
+      statusCode: 200,
+      body: {
+        message: "Transfer successful",
+        status: "approved",
+        transactionId: String(transaction._id),
+        riskScore: transaction.riskScore,
+        fraudFlags: transaction.fraudFlags,
+      },
+    };
+  }
+
+  if (transaction.status === "pending_otp") {
+    return {
+      statusCode: 200,
+      body: {
+        status: "otp_required",
+        transactionId: String(transaction._id),
+        riskScore: transaction.riskScore,
+        fraudFlags: transaction.fraudFlags,
+        message: "OTP required to complete transfer",
+      },
+    };
+  }
+
+  if (transaction.status === "blocked") {
+    return {
+      statusCode: 429,
+      body: {
+        error: transaction.failureReason || "Too many attempts",
+      },
+    };
+  }
+
+  return {
+    statusCode: 400,
+    body: {
+      error: transaction.failureReason || "Transfer failed",
+    },
+  };
+}
+
 router.get("/balance", authMiddleware, async (req, res) => {
   const account = await Account.findOne({ userId: req.userId });
   if (!account) {
@@ -65,6 +110,21 @@ router.get("/balance", authMiddleware, async (req, res) => {
 
 router.post("/transfer", authMiddleware, async (req, res) => {
   try {
+    const idempotencyKey = req.get("Idempotency-Key")?.trim();
+    if (!idempotencyKey) {
+      return res.status(400).json({
+        error: "Idempotency-Key header is required",
+      });
+    }
+
+    const existingTransaction = await Transaction.findOne({
+      idempotencyKey,
+    });
+    if (existingTransaction) {
+      const response = buildTransferResponse(existingTransaction);
+      return res.status(response.statusCode).json(response.body);
+    }
+
     const result = transferRequestSchema.safeParse(req.body);
     if (!result.success) {
       return res
@@ -173,6 +233,7 @@ router.post("/transfer", authMiddleware, async (req, res) => {
         userId: req.userId,
         toUserId: recipientUserId,
         amount,
+        idempotencyKey,
         status: "pending_otp",
         decision,
         riskScore,
@@ -215,83 +276,104 @@ router.post("/transfer", authMiddleware, async (req, res) => {
     }
 
     const session = await mongoose.startSession();
-    session.startTransaction();
 
-    await Account.updateOne(
-      {
-        userId: req.userId,
-      },
-      {
-        $inc: {
-          balance: -amount,
-        },
-      },
-    ).session(session);
+    try {
+      session.startTransaction();
 
-    await Account.updateOne(
-      {
-        userId: recipientUserId,
-      },
-      {
-        $inc: {
-          balance: amount,
-        },
-      },
-    ).session(session);
-
-    const transaction = await Transaction.create(
-      [
+      await Account.updateOne(
         {
           userId: req.userId,
-          toUserId: recipientUserId,
-          amount,
-          status: "approved",
-          decision,
-          riskScore,
-          fraudFlags,
-          deviceId,
-          ipAddress,
-          userAgent,
         },
-      ],
-      { session },
-    );
-
-    await FraudLog.create(
-      [
         {
-          userId: req.userId,
-          transactionId: transaction[0]._id,
-          amount,
-          riskScore,
-          fraudFlags,
-          decision,
-          status: "approved",
-          deviceId,
-          ipAddress,
-          userAgent,
+          $inc: {
+            balance: -amount,
+          },
         },
-      ],
-      { session },
-    );
-
-    if (isNewDevice) {
-      await User.updateOne(
-        { _id: req.userId },
-        { $addToSet: { knownDeviceIds: deviceId } },
       ).session(session);
+
+      await Account.updateOne(
+        {
+          userId: recipientUserId,
+        },
+        {
+          $inc: {
+            balance: amount,
+          },
+        },
+      ).session(session);
+
+      const transaction = await Transaction.create(
+        [
+          {
+            userId: req.userId,
+            toUserId: recipientUserId,
+            amount,
+            idempotencyKey,
+            status: "approved",
+            decision,
+            riskScore,
+            fraudFlags,
+            deviceId,
+            ipAddress,
+            userAgent,
+          },
+        ],
+        { session },
+      );
+
+      await FraudLog.create(
+        [
+          {
+            userId: req.userId,
+            transactionId: transaction[0]._id,
+            amount,
+            riskScore,
+            fraudFlags,
+            decision,
+            status: "approved",
+            deviceId,
+            ipAddress,
+            userAgent,
+          },
+        ],
+        { session },
+      );
+
+      if (isNewDevice) {
+        await User.updateOne(
+          { _id: req.userId },
+          { $addToSet: { knownDeviceIds: deviceId } },
+        ).session(session);
+      }
+
+      await session.commitTransaction();
+
+      return res.json({
+        message: "Transfer successful",
+        status: "approved",
+        riskScore,
+        fraudFlags,
+      });
+    } catch (error) {
+      await session.abortTransaction();
+      throw error;
+    } finally {
+      session.endSession();
+    }
+  } catch (error) {
+    if (error?.code === 11000) {
+      const duplicateKey = error.keyValue?.idempotencyKey;
+      if (duplicateKey) {
+        const existingTransaction = await Transaction.findOne({
+          idempotencyKey: duplicateKey,
+        });
+        if (existingTransaction) {
+          const response = buildTransferResponse(existingTransaction);
+          return res.status(response.statusCode).json(response.body);
+        }
+      }
     }
 
-    await session.commitTransaction();
-    session.endSession();
-
-    return res.json({
-      message: "Transfer successful",
-      status: "approved",
-      riskScore,
-      fraudFlags,
-    });
-  } catch (error) {
     console.error("Transfer error:", error);
     res.status(500).json({
       error: "Transfer failed",
@@ -326,6 +408,7 @@ router.post("/transfer/verify-otp", authMiddleware, async (req, res) => {
 
     if (transaction.otpAttempts >= OTP_MAX_ATTEMPTS) {
       transaction.status = "blocked";
+      transaction.failureReason = "Too many attempts";
       await transaction.save();
       await FraudLog.updateOne(
         { transactionId: transaction._id },
@@ -342,6 +425,7 @@ router.post("/transfer/verify-otp", authMiddleware, async (req, res) => {
       transaction.status = "failed";
       transaction.otpHash = null;
       transaction.otpExpiresAt = null;
+      transaction.failureReason = "OTP expired";
       await transaction.save();
       await FraudLog.updateOne(
         { transactionId: transaction._id },
@@ -358,57 +442,66 @@ router.post("/transfer/verify-otp", authMiddleware, async (req, res) => {
     }
 
     const session = await mongoose.startSession();
-    session.startTransaction();
 
-    const account = await Account.findOne({ userId: req.userId }).session(
-      session,
-    );
-    if (!account || account.balance < transaction.amount) {
-      await session.abortTransaction();
-      session.endSession();
-      transaction.status = "failed";
+    try {
+      session.startTransaction();
+
+      const account = await Account.findOne({ userId: req.userId }).session(
+        session,
+      );
+      if (!account || account.balance < transaction.amount) {
+        await session.abortTransaction();
+        transaction.status = "failed";
+        transaction.otpHash = null;
+        transaction.otpExpiresAt = null;
+        transaction.failureReason = "Insufficient balance";
+        await transaction.save();
+        await FraudLog.updateOne(
+          { transactionId: transaction._id },
+          { status: "failed" },
+        );
+        return res.status(400).json({ error: "Insufficient balance" });
+      }
+
+      await Account.updateOne(
+        { userId: req.userId },
+        { $inc: { balance: -transaction.amount } },
+      ).session(session);
+
+      await Account.updateOne(
+        { userId: transaction.toUserId },
+        { $inc: { balance: transaction.amount } },
+      ).session(session);
+
+      transaction.status = "approved";
       transaction.otpHash = null;
       transaction.otpExpiresAt = null;
-      await transaction.save();
+      transaction.otpAttempts = 0;
+      await transaction.save({ session });
+
       await FraudLog.updateOne(
         { transactionId: transaction._id },
-        { status: "failed" },
-      );
-      return res.status(400).json({ error: "Insufficient balance" });
-    }
-
-    await Account.updateOne(
-      { userId: req.userId },
-      { $inc: { balance: -transaction.amount } },
-    ).session(session);
-
-    await Account.updateOne(
-      { userId: transaction.toUserId },
-      { $inc: { balance: transaction.amount } },
-    ).session(session);
-
-    transaction.status = "approved";
-    transaction.otpHash = null;
-    transaction.otpExpiresAt = null;
-    transaction.otpAttempts = 0;
-    await transaction.save({ session });
-
-    await FraudLog.updateOne(
-      { transactionId: transaction._id },
-      { status: "approved" },
-    ).session(session);
-
-    if (transaction.deviceId) {
-      await User.updateOne(
-        { _id: req.userId },
-        { $addToSet: { knownDeviceIds: transaction.deviceId } },
+        { status: "approved" },
       ).session(session);
+
+      if (transaction.deviceId) {
+        await User.updateOne(
+          { _id: req.userId },
+          { $addToSet: { knownDeviceIds: transaction.deviceId } },
+        ).session(session);
+      }
+
+      await session.commitTransaction();
+
+      return res.json({ message: "Transfer successful", status: "approved" });
+    } catch (error) {
+      if (session.inTransaction()) {
+        await session.abortTransaction();
+      }
+      throw error;
+    } finally {
+      session.endSession();
     }
-
-    await session.commitTransaction();
-    session.endSession();
-
-    return res.json({ message: "Transfer successful", status: "approved" });
   } catch (error) {
     console.error("OTP verify error:", error);
     return res.status(500).json({ error: "OTP verification failed" });
