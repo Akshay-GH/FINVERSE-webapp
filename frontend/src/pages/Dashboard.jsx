@@ -230,9 +230,9 @@ export function Dashboard() {
                 No users found. Try another search.
               </p>
             ) : (
-              users.map((user, index) => (
+              users.map((user) => (
                 <UserComponent
-                  key={index}
+                  key={user.userId}
                   name={`${user.firstName} ${user.lastName}`}
                   Id={user.userId}
                 />
