@@ -8,6 +8,7 @@ export function ResetPassword() {
   // const API_BASE = "http://localhost:3000/api/v1";
   const location = useLocation();
   const navigate = useNavigate();
+  
   const initialEmail = useMemo(() => {
     const params = new URLSearchParams(location.search);
     return params.get("email") || "";

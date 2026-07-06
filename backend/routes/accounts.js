@@ -189,40 +189,112 @@ router.post("/transfer", authMiddleware, async (req, res) => {
 
     const now = new Date();
     const tenMinutesAgo = new Date(now.getTime() - 10 * 60 * 1000);
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
     const startOfDay = new Date(now);
     startOfDay.setHours(0, 0, 0, 0);
 
-    const recentTransferCount = await Transaction.countDocuments({
-      userId: req.userId,
-      createdAt: { $gte: tenMinutesAgo },
-    });
-
-    const dailyTotals = await Transaction.aggregate([
-      {
-        $match: {
-          userId: new mongoose.Types.ObjectId(req.userId),
-          createdAt: { $gte: startOfDay },
-          status: { $in: ["approved", "pending_otp"] },
+    // Fraud context reads are independent, so run them together to reduce scoring latency.
+    const [
+      recentTransferCount,
+      dailyTotals,
+      averageApprovedTransferAmounts,
+      averageDailyApprovedSpends,
+      deviceUseCount,
+    ] = await Promise.all([
+      Transaction.countDocuments({
+        userId: req.userId,
+        createdAt: { $gte: tenMinutesAgo },
+      }),
+      Transaction.aggregate([
+        {
+          $match: {
+            userId: new mongoose.Types.ObjectId(req.userId),
+            createdAt: { $gte: startOfDay },
+            status: { $in: ["approved", "pending_otp"] },
+          },
         },
-      },
-      {
-        $group: {
-          _id: null,
-          total: { $sum: "$amount" },
+        {
+          $group: {
+            _id: null,
+            total: { $sum: "$amount" },
+          },
         },
-      },
+      ]),
+      Transaction.aggregate([
+        {
+          $match: {
+            userId: new mongoose.Types.ObjectId(req.userId),
+            createdAt: { $gte: thirtyDaysAgo },
+            status: "approved",
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            averageAmount: { $avg: "$amount" },
+            transactionCount: { $sum: 1 },
+          },
+        },
+      ]),
+      Transaction.aggregate([
+        {
+          $match: {
+            userId: new mongoose.Types.ObjectId(req.userId),
+            createdAt: { $gte: thirtyDaysAgo },
+            status: "approved",
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: {
+                format: "%Y-%m-%d",
+                date: "$createdAt",
+              },
+            },
+            dailyTotal: { $sum: "$amount" },
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            averageDailySpend: { $avg: "$dailyTotal" },
+          },
+        },
+      ]),
+      Transaction.countDocuments({
+        userId: req.userId,
+        deviceId,
+        status: "approved",
+      }),
     ]);
 
     const dailyTotal = dailyTotals[0]?.total || 0;
     const dailyTotalAfter = dailyTotal + amount;
-    const isNewDevice = !user.knownDeviceIds?.includes(deviceId);
+    const approvedTransferBaseline = averageApprovedTransferAmounts[0] || {};
+    const dailySpendBaseline = averageDailyApprovedSpends[0] || {};
 
     const { riskScore, fraudFlags, decision } = evaluateFraudRisk({
       amount,
-      isNewDevice,
+      deviceUseCount,
       recentTransferCount,
       dailyTotalAfter,
       currentHour: now.getHours(),
+      approvedTransactionCountLast30Days:
+        approvedTransferBaseline.transactionCount || 0,
+      averageApprovedTransferAmountLast30Days:
+        approvedTransferBaseline.averageAmount || 0,
+      averageDailySpendLast30Days: dailySpendBaseline.averageDailySpend || 0,
+    });
+
+    // log to test the risk score calculation
+    console.log("Fraud risk score", {
+      userId: String(req.userId),
+      amount,
+      riskScore,
+      decision,
+      fraudFlags,
+      deviceId,
     });
 
     if (decision === "require_otp") {
@@ -280,9 +352,10 @@ router.post("/transfer", authMiddleware, async (req, res) => {
     try {
       session.startTransaction();
 
-      await Account.updateOne(
+      const senderAccount = await Account.findOneAndUpdate(
         {
           userId: req.userId,
+          balance: { $gte: amount },
         },
         {
           $inc: {
@@ -290,6 +363,11 @@ router.post("/transfer", authMiddleware, async (req, res) => {
           },
         },
       ).session(session);
+
+      if (!senderAccount) {
+          await session.abortTransaction();
+          return res.status(400).json({ error: "Insufficient balance" });
+      }
 
       await Account.updateOne(
         {
@@ -339,7 +417,7 @@ router.post("/transfer", authMiddleware, async (req, res) => {
         { session },
       );
 
-      if (isNewDevice) {
+      if (deviceUseCount === 0) {
         await User.updateOne(
           { _id: req.userId },
           { $addToSet: { knownDeviceIds: deviceId } },
@@ -451,6 +529,7 @@ router.post("/transfer/verify-otp", authMiddleware, async (req, res) => {
       );
       if (!account || account.balance < transaction.amount) {
         await session.abortTransaction();
+
         transaction.status = "failed";
         transaction.otpHash = null;
         transaction.otpExpiresAt = null;
