@@ -4,10 +4,11 @@ import { jwtDecode } from "jwt-decode";
 import { LogOut } from "lucide-react";
 import { UserComponent } from "../Components/UserComponent";
 import { Lodder } from "../Components/Lodder";
+import { BackgroundGradient } from "../Components/ui/background-gradient";
+import { motion } from "framer-motion";
 
 export function Dashboard() {
   const API_BASE = "https://finverse-webapp.onrender.com/api/v1";
-  // const API_BASE = "http://localhost:3000/api/v1";
   const [balance, setBalance] = useState(0);
   const [filter, setFilter] = useState("");
   const [users, setUsers] = useState([]);
@@ -122,7 +123,7 @@ export function Dashboard() {
 
   return (
     <div className="min-h-screen bg-[var(--brand-surface)]">
-      <header className="border-b border-slate-200 bg-white/80 backdrop-blur">
+      <header className="border-b border-slate-200 bg-white/80 backdrop-blur sticky top-0 z-50">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
@@ -136,7 +137,7 @@ export function Dashboard() {
           <div className="flex items-center gap-3">
             <Link
               to="/transactions"
-              className="rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300"
+              className="rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
             >
               Transaction history
             </Link>
@@ -147,7 +148,7 @@ export function Dashboard() {
               <button
                 type="button"
                 onClick={() => setOpen(!open)}
-                className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-sm font-semibold text-slate-700"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition"
               >
                 {fullName[0]?.toUpperCase() || "G"}
               </button>
@@ -160,7 +161,7 @@ export function Dashboard() {
               >
                 <button
                   onClick={handleLogout}
-                  className="flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow"
+                  className="flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow hover:bg-slate-800 transition"
                 >
                   <LogOut className="h-4 w-4" />
                   Logout
@@ -171,31 +172,42 @@ export function Dashboard() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl space-y-6 px-6 py-8">
-        <section className="surface-card flex flex-col gap-6 p-6 md:flex-row md:items-center md:justify-between">
-          <div>
-            <p className="text-sm font-semibold text-slate-500">Your balance</p>
-            {balanceLoading ? (
-              <div className="mt-3">
-                <Lodder label="Loading balance" />
-              </div>
-            ) : (
-              <p className="mt-2 text-3xl font-semibold text-[var(--brand-deep)]">
-                Rs {balance}
+      <main className="mx-auto w-full max-w-6xl space-y-8 px-6 py-8">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5 }}
+        >
+          <BackgroundGradient containerClassName="w-full" className="surface-card flex flex-col gap-6 p-6 md:flex-row md:items-center md:justify-between bg-white w-full">
+            <div>
+              <p className="text-sm font-semibold text-slate-500">Your balance</p>
+              {balanceLoading ? (
+                <div className="mt-3">
+                  <Lodder label="Loading balance" />
+                </div>
+              ) : (
+                <p className="mt-2 text-4xl font-semibold text-[var(--brand-deep)] tracking-tight">
+                  Rs {balance.toLocaleString("en-IN")}
+                </p>
+              )}
+            </div>
+            <div className="rounded-xl bg-[var(--brand-soft)] px-5 py-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--brand-primary-ink)]">
+                Insights
               </p>
-            )}
-          </div>
-          <div className="rounded-xl bg-[var(--brand-soft)] px-4 py-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--brand-primary-ink)]">
-              Insights
-            </p>
-            <p className="text-sm font-semibold text-slate-700">
-              Keep transfers under control with real-time updates.
-            </p>
-          </div>
-        </section>
+              <p className="text-sm font-semibold text-slate-700 mt-1">
+                Keep transfers under control with real-time updates.
+              </p>
+            </div>
+          </BackgroundGradient>
+        </motion.div>
 
-        <section className="surface-card p-6">
+        <motion.section
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, delay: 0.2 }}
+          className="surface-card p-6"
+        >
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
               <h2 className="text-lg font-semibold text-[var(--brand-deep)]">
@@ -230,13 +242,33 @@ export function Dashboard() {
                 No users found. Try another search.
               </p>
             ) : (
-              users.map((user) => (
-                <UserComponent
-                  key={user.userId}
-                  name={`${user.firstName} ${user.lastName}`}
-                  Id={user.userId}
-                />
-              ))
+              <motion.div
+                initial="hidden"
+                animate="visible"
+                variants={{
+                  hidden: { opacity: 0 },
+                  visible: {
+                    opacity: 1,
+                    transition: { staggerChildren: 0.05 },
+                  },
+                }}
+                className="space-y-3"
+              >
+                {users.map((user) => (
+                  <motion.div
+                    key={user.userId}
+                    variants={{
+                      hidden: { opacity: 0, x: -10 },
+                      visible: { opacity: 1, x: 0 },
+                    }}
+                  >
+                    <UserComponent
+                      name={`${user.firstName} ${user.lastName}`}
+                      Id={user.userId}
+                    />
+                  </motion.div>
+                ))}
+              </motion.div>
             )}
           </div>
 
@@ -263,7 +295,7 @@ export function Dashboard() {
               </button>
             </div>
           </div>
-        </section>
+        </motion.section>
       </main>
     </div>
   );

@@ -2,9 +2,12 @@ import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { Lodder } from "../Components/Lodder";
 import { TopNav } from "../Components/TopNav";
+import { DotBackground } from "../Components/ui/dot-background";
+import { BackgroundGradient } from "../Components/ui/background-gradient";
+import { motion } from "framer-motion";
+
 export function SigninPage() {
   const API_BASE = "https://finverse-webapp.onrender.com/api/v1";
-  // const API_BASE = "http://localhost:3000/api/v1";
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
   const [error, setError] = useState("");
@@ -55,11 +58,19 @@ export function SigninPage() {
       setLoading(false);
     }
   };
+
   return (
-    <div className="min-h-screen bg-[var(--brand-surface)]">
-      <TopNav />
-      <div className="mx-auto grid w-full max-w-6xl gap-10 px-6 py-12 md:grid-cols-2 md:items-center">
-        <div className="space-y-6">
+    <DotBackground className="min-h-screen bg-[var(--brand-surface)] flex flex-col">
+      <div className="w-full relative z-20">
+        <TopNav />
+      </div>
+      <div className="flex-1 mx-auto grid w-full max-w-6xl gap-10 px-6 py-12 md:grid-cols-2 md:items-center relative z-10">
+        <motion.div
+          initial={{ opacity: 0, x: -40 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.8, ease: "easeOut" }}
+          className="space-y-6"
+        >
           <span className="section-chip inline-flex px-4 py-1 text-xs font-semibold uppercase tracking-[0.2em]">
             Welcome back
           </span>
@@ -70,100 +81,108 @@ export function SigninPage() {
             Pick up right where you left off and keep your wallet running with
             confidence.
           </p>
-          <div className="surface-card p-5 text-sm text-slate-600">
+          <div className="surface-card p-5 text-sm text-slate-600 bg-white/60 backdrop-blur-sm">
             <p className="font-semibold text-slate-800">Secure by design</p>
             <p className="mt-2">
               Token-based sessions keep your account protected without extra
               friction.
             </p>
           </div>
-        </div>
+        </motion.div>
 
-        <form onSubmit={handleSubmit} className="surface-card p-8">
-          <div className="space-y-2 text-center">
-            <h2 className="text-2xl font-semibold text-[var(--brand-deep)]">
-              Sign in
-            </h2>
-            <p className="text-sm text-[var(--text-muted)]">
-              Enter your credentials to access your account.
-            </p>
-          </div>
-
-          <div className="mt-6 grid gap-4">
-            <div>
-              <label className="text-sm font-semibold text-slate-700">
-                Email
-              </label>
-              <input
-                className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-[var(--brand-primary)] focus:ring-2 focus:ring-[var(--brand-primary)]/30"
-                type="email"
-                placeholder="you@example.com"
-                name="username"
-                value={formData.username}
-                onChange={handleChange}
-              />
-            </div>
-
-            <div>
-              <label className="text-sm font-semibold text-slate-700">
-                Password
-              </label>
-              <div className="relative mt-2">
-                <input
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 pr-12 text-sm outline-none transition focus:border-[var(--brand-primary)] focus:ring-2 focus:ring-[var(--brand-primary)]/30"
-                  type={showPassword ? "text" : "password"}
-                  placeholder="Your password"
-                  name="password"
-                  value={formData.password}
-                  onChange={handleChange}
-                />
-                <button
-                  type="button"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? "Hide" : "Show"}
-                </button>
+        <motion.div
+          initial={{ opacity: 0, x: 40 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.8, delay: 0.2, ease: "easeOut" }}
+        >
+          <BackgroundGradient className="surface-card p-8 bg-white">
+            <form onSubmit={handleSubmit}>
+              <div className="space-y-2 text-center">
+                <h2 className="text-2xl font-semibold text-[var(--brand-deep)]">
+                  Sign in
+                </h2>
+                <p className="text-sm text-[var(--text-muted)]">
+                  Enter your credentials to access your account.
+                </p>
               </div>
-            </div>
-          </div>
 
-          {error && (
-            <div
-              className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
-              role="alert"
-            >
-              {error}
-            </div>
-          )}
+              <div className="mt-6 grid gap-4">
+                <div>
+                  <label className="text-sm font-semibold text-slate-700">
+                    Email
+                  </label>
+                  <input
+                    className="mt-2 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-[var(--brand-primary)] focus:ring-2 focus:ring-[var(--brand-primary)]/30"
+                    type="email"
+                    placeholder="you@example.com"
+                    name="username"
+                    value={formData.username}
+                    onChange={handleChange}
+                  />
+                </div>
 
-          <div className="mt-6 space-y-4">
-            <button
-              className="btn-primary flex w-full items-center justify-center gap-2 px-4 py-3 text-sm font-semibold disabled:opacity-60"
-              type="submit"
-              disabled={loading}
-            >
-              {loading ? "Signing in" : "Sign in"}
-            </button>
-            {loading && <Lodder label="Checking your credentials" />}
-            <p className="text-center text-sm text-slate-600">
-              <Link
-                to="/forgot-password"
-                className="font-semibold text-sky-600"
-              >
-                Forgot password?
-              </Link>
-            </p>
-            <p className="text-center text-sm text-slate-600">
-              Don&apos;t have an account?{" "}
-              <Link to="/signup" className="font-semibold text-sky-600">
-                Sign up
-              </Link>
-            </p>
-          </div>
-        </form>
+                <div>
+                  <label className="text-sm font-semibold text-slate-700">
+                    Password
+                  </label>
+                  <div className="relative mt-2">
+                    <input
+                      className="w-full rounded-xl border border-slate-200 px-4 py-3 pr-12 text-sm outline-none transition focus:border-[var(--brand-primary)] focus:ring-2 focus:ring-[var(--brand-primary)]/30"
+                      type={showPassword ? "text" : "password"}
+                      placeholder="Your password"
+                      name="password"
+                      value={formData.password}
+                      onChange={handleChange}
+                    />
+                    <button
+                      type="button"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPassword ? "Hide" : "Show"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {error && (
+                <div
+                  className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
+                  role="alert"
+                >
+                  {error}
+                </div>
+              )}
+
+              <div className="mt-6 space-y-4">
+                <button
+                  className="btn-primary flex w-full items-center justify-center gap-2 px-4 py-3 text-sm font-semibold disabled:opacity-60"
+                  type="submit"
+                  disabled={loading}
+                >
+                  {loading ? "Signing in" : "Sign in"}
+                </button>
+                {loading && <Lodder label="Checking your credentials" />}
+                <p className="text-center text-sm text-slate-600">
+                  <Link
+                    to="/forgot-password"
+                    className="font-semibold text-sky-600 hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                </p>
+                <p className="text-center text-sm text-slate-600">
+                  Don&apos;t have an account?{" "}
+                  <Link to="/signup" className="font-semibold text-sky-600 hover:underline">
+                    Sign up
+                  </Link>
+                </p>
+              </div>
+            </form>
+          </BackgroundGradient>
+        </motion.div>
       </div>
-    </div>
+    </DotBackground>
   );
 }
