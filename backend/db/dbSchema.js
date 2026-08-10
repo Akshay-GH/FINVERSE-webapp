@@ -2,7 +2,14 @@ import mongoose from "mongoose";
 import dotenv from "dotenv";
 dotenv.config();
 const mongoUrl = process.env.MONGO_URL;
-mongoose.connect(mongoUrl);
+
+
+try {
+  await mongoose.connect(mongoUrl);
+} catch (error) {
+  console.error("Error connecting to MongoDB:", error);
+  process.exit(1);
+}
 
 const userSchema = new mongoose.Schema({
   username: {
